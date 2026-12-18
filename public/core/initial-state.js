@@ -49,6 +49,6 @@ export const initialState = {
   previewLandscape: false,
   previewDesktop: false,
 
-  server: { checked: false, online: false, sdk: false, lan: [] },
+  server: { checked: false, online: false, sdk: false, java: false, lan: [] },
   fieldErrors: {},        // { url: 'message', appName: 'message', ... }
 };

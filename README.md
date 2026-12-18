@@ -14,13 +14,14 @@ node server.js
 Then open http://localhost:3000. Phones on the same Wi-Fi can use the "On your network" address shown in the console.
 
 Requirements: Node.js 18+, a JDK (17 or newer), and the Android SDK (the one installed by Android Studio works,
-or set `ANDROID_HOME`). The first build downloads Gradle dependencies and takes longer; later builds take about 40 seconds.
+or set `ANDROID_HOME`). Java is found through `JAVA_HOME`, the `java` on PATH, or Android Studio's own JDK (`jbr`), so with
+Android Studio installed nothing needs to be set. The first build downloads Gradle dependencies and takes longer; later builds take about 40 seconds.
 
 ## Features
 
 | Feature | What it does |
 |---|---|
-| Multiple websites | Press "Add another website" to put up to 20 sites (name + link) in one app. The app opens on a list of them, and Back or "All sites" in the menu returns to the list. With one link the app opens that site directly |
+| Multiple websites | Press "Add another website" to put up to 20 sites (name + link) in one app. The app opens on a list of them, and Back or "All sites" in the menu returns to the list. With one link the app opens that site directly. "Import from .txt file" (or dropping a .txt on the card) fills the rows from a file with one site per line, like `YouTube = https://youtube.com` (`-`, `|`, `,` or `:` also work, and a bare link takes its name from the domain) |
 | Block ads | Blocks requests to ad and tracker networks (built-in list, plus an optional list of 80,000+ domains) and hides common ad containers |
 | Block redirects | Stops navigation to other sites that the user didn't tap, including automatic `intent://` and `market://` redirects |
 | Block pop-ups | Stops `window.open`, new-tab and pop-under ads. Pop-ups to the same site open inside the app |

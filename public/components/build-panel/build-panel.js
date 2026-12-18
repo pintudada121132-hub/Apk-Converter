@@ -69,6 +69,10 @@ export function BuildPanel(store, { onFieldErrors } = {}) {
       errors.show({ title: 'Android SDK not found', messages: ['Install Android Studio (or the Android SDK) on this computer, or set the ANDROID_HOME environment variable, then restart start.bat.'] });
       return;
     }
+    if (state.server.checked && state.server.online && !state.server.java) {
+      errors.show({ title: 'Java (JDK) not found', messages: ['Install Android Studio (it includes Java), or install JDK 17 or newer and set the JAVA_HOME environment variable, then restart start.bat.'] });
+      return;
+    }
     const fieldErrors = validateForm(state);
     if (Object.keys(fieldErrors).length) {
       store.set({ fieldErrors });

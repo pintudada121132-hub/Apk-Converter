@@ -23,6 +23,7 @@ export function AppHeader(store) {
     if (server.checked) {
       if (!server.online) { state = 'error'; label = 'Build server offline'; }
       else if (!server.sdk) { state = 'error'; label = 'Android SDK not found'; }
+      else if (!server.java) { state = 'error'; label = 'Java (JDK) not found'; }
       else { state = 'ok'; label = 'Ready to build'; }
     }
     status.dataset.state = state;
