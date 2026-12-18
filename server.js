@@ -27,27 +27,50 @@ function findAndroidSdk() {
     path.join(os.homedir(), 'Android', 'Sdk')].filter(Boolean);
   return c.find(p => fs.existsSync(path.join(p, 'platforms')));
 }
-function findKeytool() {
-  const exe = IS_WIN ? 'keytool.exe' : 'keytool';
-  if (process.env.JAVA_HOME) {
-    const p = path.join(process.env.JAVA_HOME, 'bin', exe);
-    if (fs.existsSync(p)) return p;
-  }
+const KEYTOOL_EXE = IS_WIN ? 'keytool.exe' : 'keytool';
+const hasKeytool = (home) => !!home && fs.existsSync(path.join(home, 'bin', KEYTOOL_EXE));
+
+/** JDK folders inside a parent folder (e.g. C:\Program Files\Java\jdk-17, jdk-21 ...), newest first. */
+function jdksIn(parent) {
+  try {
+    return fs.readdirSync(parent).sort().reverse().map(d => path.join(parent, d))
+      .flatMap(d => [d, path.join(d, 'Contents', 'Home')]); // macOS JDK bundles
+  } catch { return []; }
+}
+
+// Finds a JDK: JAVA_HOME, then the java on PATH, then Android Studio's own JDK (jbr) and common install folders.
+// Android Studio does not set JAVA_HOME or put java on PATH, so without this keytool and Gradle are not found.
+function findJavaHome() {
+  if (hasKeytool(process.env.JAVA_HOME)) return process.env.JAVA_HOME;
   try { // ask java where it lives (java.exe on PATH is often only a shim)
     const r = require('child_process').spawnSync('java', ['-XshowSettings:properties', '-version'], { encoding: 'utf8' });
-    const m = (r.stderr + r.stdout).match(/java\.home = (.+)/);
-    if (m) { const p = path.join(m[1].trim(), 'bin', exe); if (fs.existsSync(p)) return p; }
+    const m = ((r.stderr || '') + (r.stdout || '')).match(/java\.home = (.+)/);
+    if (m && hasKeytool(m[1].trim())) return m[1].trim();
   } catch {}
-  return exe;
+  const home = os.homedir();
+  const pf = [process.env.ProgramFiles, process.env['ProgramFiles(x86)'], process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'Programs')].filter(Boolean);
+  const studios = [
+    ...pf.flatMap(p => [path.join(p, 'Android', 'Android Studio'), path.join(p, 'Android Studio')]),
+    '/Applications/Android Studio.app/Contents', '/opt/android-studio', path.join(home, 'android-studio'),
+  ];
+  const candidates = [
+    ...studios.flatMap(s => [path.join(s, 'jbr'), path.join(s, 'jbr', 'Contents', 'Home'), path.join(s, 'jre')]),
+    ...pf.flatMap(p => ['Java', 'Eclipse Adoptium', 'Microsoft', 'Zulu', 'Amazon Corretto', 'BellSoft'].flatMap(v => jdksIn(path.join(p, v)))),
+    ...jdksIn(path.join(home, '.jdks')), ...jdksIn('/Library/Java/JavaVirtualMachines'), ...jdksIn('/usr/lib/jvm'),
+  ];
+  return candidates.find(hasKeytool) || null;
 }
 const SDK = findAndroidSdk();
+const JAVA_HOME = findJavaHome();
+const JAVA_MISSING = 'Java (JDK 17 or newer) was not found. Install Android Studio, or install a JDK and set the JAVA_HOME environment variable, then restart Web2APK.';
 
 function ensureKeystore() {
   const info = path.join(KEYDIR, 'keystore.json');
   if (fs.existsSync(info)) return JSON.parse(fs.readFileSync(info, 'utf8'));
   const pass = crypto.randomBytes(12).toString('hex');
   const file = path.join(KEYDIR, 'webapk.jks');
-  execFileSync(findKeytool(), ['-genkeypair', '-v', '-keystore', file, '-storepass', pass, '-keypass', pass,
+  if (!JAVA_HOME) throw new Error(JAVA_MISSING);
+  execFileSync(path.join(JAVA_HOME, 'bin', KEYTOOL_EXE), ['-genkeypair', '-v', '-keystore', file, '-storepass', pass, '-keypass', pass,
     '-alias', 'webapk', '-keyalg', 'RSA', '-keysize', '2048', '-validity', '10000',
     '-dname', 'CN=Web2APK, OU=Apps, O=Web2APK, C=US'], { stdio: 'ignore' });
   const data = { file, pass, alias: 'webapk' };
@@ -194,6 +217,7 @@ async function runBuild(job) {
   const proj = path.join(dir, 'project');
   try {
     if (!SDK) throw new Error('Android SDK not found. Set the ANDROID_HOME environment variable.');
+    if (!JAVA_HOME) throw new Error(JAVA_MISSING);
     job.status = 'building';
     log('Preparing Kotlin project...');
     await copyDir(TEMPLATE, proj);
@@ -233,7 +257,7 @@ async function runBuild(job) {
     log('Compiling Kotlin & building APK (first build may take a few minutes)...');
     await new Promise((resolve, reject) => {
       const q = (a) => (IS_WIN && /\s/.test(a) ? `"${a}"` : a);
-      const p = spawn(q(gradlew), args.map(q), { cwd: proj, shell: IS_WIN, env: { ...process.env, ANDROID_HOME: SDK } });
+      const p = spawn(q(gradlew), args.map(q), { cwd: proj, shell: IS_WIN, env: { ...process.env, ANDROID_HOME: SDK, JAVA_HOME } });
       const onData = (d) => d.toString().split(/\r?\n/).forEach(l => {
         if (/^> Task|BUILD|error|FAIL|e: /i.test(l)) log(l.trim());
       });
@@ -342,7 +366,7 @@ const server = http.createServer(async (req, res) => {
       return fs.createReadStream(j.apk).pipe(res);
     }
     if (req.method === 'GET' && u.pathname === '/api/status') {
-      return send(res, 200, { sdk: !!SDK, lan: lanUrls() });
+      return send(res, 200, { sdk: !!SDK, java: !!JAVA_HOME, lan: lanUrls() });
     }
     if (req.method === 'GET') {
       const file = path.normalize(path.join(PUBLIC, u.pathname === '/' ? 'index.html' : u.pathname));
@@ -360,5 +384,6 @@ server.listen(PORT, () => {
   console.log(`\n  Web2APK running →  http://localhost:${PORT}\n`);
   for (const u of lanUrls()) console.log(`  On your network:  ${u}`);
   console.log('  Android SDK:', SDK || 'NOT FOUND (set ANDROID_HOME)');
+  console.log('  Java (JDK): ', JAVA_HOME || 'NOT FOUND (install Android Studio or set JAVA_HOME)');
   console.log('\n  Keep this window open while you use Web2APK. Press Ctrl+C to stop.\n');
 });

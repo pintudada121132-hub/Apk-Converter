@@ -13,6 +13,16 @@
 .url-extra-list:not(:empty) { margin-bottom: 12px; }
 .url-remove { padding-inline: 14px !important; }
 .url-add[hidden], .url-multi-hint[hidden] { display: none; }
+
+/* import a .txt list of sites */
+.url-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.url-import-hint code { background: var(--surface-2); border: 1px solid var(--border); border-radius: 5px; padding: 0 5px; color: var(--text-2); }
+.url-import-note { margin: 10px 0 0; padding: 9px 12px; border-radius: var(--radius-sm); font-size: 13px; line-height: 1.5;
+  background: var(--primary-soft); border: 1px solid var(--primary-line); color: var(--text-2); overflow-wrap: anywhere; }
+.url-import-note[data-type="warn"] { background: #fffaeb; border-color: #fedf89; color: #93370d; }
+.url-import-note[data-type="error"] { background: var(--danger-soft); border-color: var(--danger-line); color: var(--danger); }
+.url-import-note[hidden] { display: none; }
+.url-drop-active { outline: 2px dashed var(--primary); outline-offset: -6px; background: var(--primary-soft); }
 @media (max-width: 520px) { .url-name { flex-basis: auto; } }
 .url-row-error { display: none; color: var(--danger); font-size: 12.5px; margin-top: 6px; }
 .url-bad .url-row-error { display: block; }

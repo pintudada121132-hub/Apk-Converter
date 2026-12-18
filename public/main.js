@@ -114,7 +114,7 @@ app.append(layout);
 async function refreshStatus() {
   try {
     const s = await getStatus();
-    store.set({ server: { checked: true, online: true, sdk: !!s.sdk, lan: s.lan || [] } });
+    store.set({ server: { checked: true, online: true, sdk: !!s.sdk, java: s.java !== false, lan: s.lan || [] } });
   } catch {
     store.set({ server: { ...store.get().server, checked: true, online: false } });
   }

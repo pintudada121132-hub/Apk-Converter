@@ -1,9 +1,12 @@
 import { el, esc } from '../../utils/dom.js';
 import { icon } from '../../utils/icons.js';
 import { normalizeUrl, validateUrl, suggestFromUrl } from '../../utils/url.js';
+import { parseSiteList, siteKey } from '../../utils/site-list.js';
 import { Card } from '../card/card.js';
+import { toast } from '../toast/toast.js';
 
 export const MAX_SITES = 20;
+const MAX_IMPORT_SIZE = 1024 * 1024;
 
 // Step 1: website link + Preview button. Also auto-fills app name / package name.
 // "Add another website" turns the app into a multi-site app: it opens on a list of the sites.
@@ -24,7 +27,13 @@ export function UrlCard(store) {
   const extras = el(`
     <div class="field url-extras" data-field="sites">
       <div class="url-extra-list"></div>
-      <button class="btn btn-secondary btn-sm url-add" type="button">${icon('plus', 15)}Add another website</button>
+      <div class="url-actions">
+        <button class="btn btn-secondary btn-sm url-add" type="button">${icon('plus', 15)}Add another website</button>
+        <button class="btn btn-secondary btn-sm url-import" type="button">${icon('fileText', 15)}Import from .txt file</button>
+        <input class="url-import-file" type="file" accept=".txt,.csv,.text,text/plain,text/csv" hidden>
+      </div>
+      <p class="field-hint url-import-hint">Have a list? Import or drop a .txt file with one site per line, like <code>YouTube = https://youtube.com</code></p>
+      <p class="url-import-note" hidden></p>
       <p class="field-hint url-multi-hint" hidden>The app opens on a list of these sites. Tap a site to open it, and use Home in the menu or the back button to return to the list.</p>
     </div>`);
   body.append(content, extras);
@@ -34,6 +43,9 @@ export function UrlCard(store) {
   const list = extras.querySelector('.url-extra-list');
   const addBtn = extras.querySelector('.url-add');
   const hint = extras.querySelector('.url-multi-hint');
+  const importBtn = extras.querySelector('.url-import');
+  const fileInput = extras.querySelector('.url-import-file');
+  const importNote = extras.querySelector('.url-import-note');
 
   input.addEventListener('input', () => {
     const s = store.get();
@@ -107,6 +119,71 @@ export function UrlCard(store) {
     if (s.extraSites.length + 1 >= MAX_SITES) return;
     store.set({ extraSites: [...s.extraSites, { name: '', url: '' }] });
     list.lastElementChild?.querySelector('.url-link')?.focus();
+  });
+
+  // ---- import a .txt list of sites ("Name = https://link", one per line)
+  const showNote = (text, type = 'info') => {
+    importNote.hidden = !text;
+    importNote.textContent = text;
+    importNote.dataset.type = type;
+  };
+
+  async function importFile(file) {
+    if (!file) return;
+    if (!/\.(txt|csv|text)$/i.test(file.name) && !file.type.startsWith('text/')) {
+      return showNote(`"${file.name}" isn't a text file. Choose a .txt file (Word files: save as "Plain Text" first).`, 'error');
+    }
+    if (file.size > MAX_IMPORT_SIZE) return showNote('That file is larger than 1 MB. Choose a smaller .txt file.', 'error');
+
+    const { sites, skipped, duplicates } = parseSiteList(await file.text());
+    if (!sites.length) {
+      return showNote(`No links found in "${file.name}". Write one site per line, like: YouTube = https://youtube.com`, 'error');
+    }
+
+    const s = store.get();
+    const existing = new Set([s.url, ...s.extraSites.map((x) => x.url)].filter((u) => u.trim()).map(siteKey));
+    const fresh = sites.filter((x) => !existing.has(siteKey(x.url)));
+    const already = sites.length - fresh.length;
+    const patch = { fieldErrors: { ...s.fieldErrors, url: '', sites: '' } };
+
+    // the first site goes into the main row when it is still empty
+    if (!s.url.trim() && fresh.length) {
+      const first = fresh.shift();
+      Object.assign(patch, { url: first.url, siteName: first.name });
+      const suggestion = suggestFromUrl(first.url);
+      if (suggestion && !s.nameTouched) patch.appName = suggestion.name;
+      if (suggestion?.packageName && !s.packageTouched) patch.packageName = suggestion.packageName;
+    }
+    const kept = s.extraSites.filter((x) => x.url.trim() || x.name.trim()); // empty rows make room
+    const room = Math.max(0, MAX_SITES - 1 - kept.length);
+    const added = fresh.slice(0, room);
+    patch.extraSites = [...kept, ...added];
+    renderedCount = -1; // always redraw the rows
+    store.set(patch);
+    if (patch.url) { input.value = patch.url; nameInput.value = patch.siteName; } // even while focused
+
+    const count = added.length + (patch.url ? 1 : 0);
+    const notes = [];
+    if (fresh.length > added.length) notes.push(`${fresh.length - added.length} didn't fit (an app can have up to ${MAX_SITES} sites)`);
+    if (already + duplicates) notes.push(`${already + duplicates} already in the list`);
+    if (skipped.length) notes.push(`${skipped.length} line${skipped.length > 1 ? 's' : ''} without a valid link skipped: ${skipped.slice(0, 3).join(' · ')}${skipped.length > 3 ? ' …' : ''}`);
+    const summary = count ? `Added ${count} site${count > 1 ? 's' : ''} from "${file.name}".` : `Nothing new to add from "${file.name}".`;
+    showNote([summary, ...notes.map((n) => n[0].toUpperCase() + n.slice(1) + '.')].join(' '), notes.length || !count ? 'warn' : 'info');
+    if (count) toast(`Imported ${count} site${count > 1 ? 's' : ''}`);
+  }
+
+  importBtn.addEventListener('click', () => fileInput.click());
+  fileInput.addEventListener('change', () => { importFile(fileInput.files[0]); fileInput.value = ''; });
+
+  // drag & drop a .txt file anywhere on this card
+  const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
+  root.addEventListener('dragover', (e) => { if (!hasFiles(e)) return; e.preventDefault(); root.classList.add('url-drop-active'); });
+  root.addEventListener('dragleave', (e) => { if (!root.contains(e.relatedTarget)) root.classList.remove('url-drop-active'); });
+  root.addEventListener('drop', (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    root.classList.remove('url-drop-active');
+    importFile(e.dataTransfer.files[0]);
   });
 
   let renderedCount = -1;
